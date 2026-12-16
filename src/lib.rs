@@ -14,7 +14,7 @@ use outline::Outline;
     plugin_version = 1
 )]
 pub struct Circle {
-    #[field(label = "枠線の種類", default = BorderStyle::Solid)]
+    #[field(label = "枠線の種類", default = BorderStyle::None)]
     border_style: BorderStyle,
     #[field(label = "枠線の太さ", min = 0.5, max = 10.0, default = 2.0)]
     border_width: f64,
