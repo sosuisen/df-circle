@@ -21,7 +21,7 @@ use random::Random;
 pub struct Circle {
     #[field(label = "枠線の種類", default = BorderStyle::None)]
     border_style: BorderStyle,
-    #[field(label = "枠線の太さ", min = 0.5, max = 40.0, default = 2.0)]
+    #[field(label = "枠線の太さ", min = 0.5, max = 6553.6, default = 2.0)]
     border_width: f64,
     #[field(label = "太さのゆらぎ", min = 0.0, max = 1.0, default = 0.0)]
     width_wobble: f64,
@@ -338,6 +338,32 @@ mod tests {
         assert_eq!(circle().draw().unwrap(), in_frame(&circle(), 100., 100.));
     }
 
+    // 大きな枠では、枠線を40より太くできる。
+    #[test]
+    fn border_can_be_wider_than_40_in_a_large_frame() {
+        let wide = Circle {
+            border_width: 300.,
+            ..circle()
+        };
+
+        assert!(in_frame(&wide, 1000., 1000.).contains("500.000 302.000"));
+    }
+
+    // 最大の太さは、最大の枠の短い辺の4割である。
+    #[test]
+    fn largest_width_is_two_fifths_of_the_largest_frame() {
+        let wide = |border_width| {
+            let circle = Circle {
+                border_width,
+                ..circle()
+            };
+            in_frame(&circle, 16384., 16384.)
+        };
+
+        assert_eq!(wide(6553.6), wide(6554.));
+        assert_ne!(wide(6553.), wide(6553.6));
+    }
+
     // 小さい枠では、枠線は短い辺の4割まで細くなる。
     #[test]
     fn border_is_at_most_two_fifths_of_the_short_side() {
@@ -380,7 +406,7 @@ mod tests {
             (123.45, 67.89),
         ] {
             for border_style in BORDER_STYLES {
-                for border_width in [0.5, 40.] {
+                for border_width in [0.5, 40., 6553.6] {
                     for wobble in [0., 1.] {
                         let circle = Circle {
                             border_style,
