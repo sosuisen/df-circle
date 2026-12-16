@@ -1,112 +1,46 @@
-# Drawing function template
+# Circle
 
 [日本語](README.ja.md)
 
-A template for a **drawing function** of [sss-zine](https://github.com/sosuisen/sss-zine).
-A drawing function is a plugin. It takes a few values from the user and returns a figure as SVG.
-You write it in Rust. The plugin file is a WebAssembly file.
+A **drawing function** for [sss-zine](https://github.com/sosuisen/sss-zine).
+It draws one circle. You choose the border and the fill. The shape and the border can wobble, like a drawing by hand.
 
-The template has one sample: a star. Change it into your own drawing function.
+The name in the menu of the app is 「円」. The labels are in Japanese.
 
-## What you need
+## Fields
 
-- [Rust](https://rustup.rs/), installed with rustup. rustup installs the right version and the WebAssembly target by itself when you first run cargo here.
-- Git.
-- On Windows: the C++ build tools of Visual Studio. The installer of Rust tells you how to get them.
-- On Linux, for the preview: the libraries that Skia needs. On Ubuntu:
+| Label | Field | Range | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| 枠線の種類 | `border_style` | `None`, `Solid`, `Dashed`, `Dotted`, `Double` | `None` | The kind of the border. |
+| 枠線の太さ | `border_width` | 0.5 to 40 | 2 | The largest width of the border, in percent of the size of the figure. |
+| 太さのゆらぎ | `width_wobble` | 0 to 1 | 0 | How much thinner the border can become. With 0, the width does not change. With 1, the thinnest part is 20% of the width. |
+| 枠線の色 | `border_color` | a color | `000000ff` | The color and the opacity of the border. |
+| 塗り | `fill_style` | `None`, `Solid` | `Solid` | Whether the circle has a fill. |
+| 塗りの色 | `fill_color` | a color | `ffcc00ff` | The color and the opacity of the fill. |
+| 輪郭のゆらぎ | `wobble` | 0 to 1 | 0 | How much the shape differs from a true circle. With 0, it is a true circle. |
+| シード | `seed` | a whole number | a random number | The same seed gives the same wobble. |
 
-  ```
-  sudo apt-get install libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev
-  ```
+- The border and the fill cannot both be `None`. The app then shows an error.
+- A `Double` border has two lines. Each line has the width of the border, and the gap has the same width. Above a width of 16, the inner line loses its shape. A wobble makes this start earlier.
 
-## Start
+The app stretches the figure to its frame. In a wide or a tall frame, the circle becomes an ellipse. The border stretches in the same way.
 
-1. On GitHub, press **Use this template** and make your own repository. Clone it.
-2. Open the preview of the sample.
+## Build and install
 
-   ```
-   cargo preview
-   ```
+You need [Rust](https://rustup.rs/), installed with rustup.
 
-   A window opens. The fields are on the right, and the picture is on the left.
-   When you change a value, the picture is drawn again.
-   Beside the label of a number, you see its range.
-   The line around the picture is its frame. Press "Stretch to the window" and change the shape of the window. The app stretches a picture in the same way.
+```
+cargo preview           # open a window that draws the circle
+cargo test              # run the tests
+cargo wasm              # build and check dist/df-circle.wasm
+./install.sh            # macOS and Linux: copy the plugin file into the app
+.\install.ps1           # Windows: copy the plugin file into the app
+```
 
-3. Change `src/lib.rs` into your own drawing function. Close the preview and run `cargo preview` again to see it.
-4. In `Cargo.toml`, change the `[package]` part: the name, the version, the authors and the license.
-5. Build the plugin file.
+Start sss-zine again after you copy the file.
 
-   ```
-   cargo wasm
-   ```
-
-   It builds `dist/<name>.wasm` and checks it in the same way as the app runs it.
-   When a check fails, it tells you which one, and it writes no file.
-   The first run takes a few minutes.
-
-6. Copy the plugin file into the plugin folder of sss-zine.
-   There are two ways.
-
-   To copy it from the preview window, press **Export** at the top of the right column.
-   The preview runs `cargo wasm` and copies the file into `.sss-zine/drawing-functions` in your home folder.
-   Write a subfolder in the entry at the left of the button to copy the file under it. The folder of the destination is shown under the entry.
-   When it ends, the window shows the place of the copied file, or the reason of the failure. The output of `cargo wasm` goes to the terminal that started the preview.
-
-   To copy it from a terminal, use the script.
-
-   ```
-   ./install.sh            # macOS and Linux
-   .\install.ps1           # Windows
-   ```
-
-   The script runs `cargo wasm` and copies the file into `.sss-zine/drawing-functions` in your home folder.
-   Give a subfolder to choose the place in the menu of the app:
-
-   ```
-   ./install.sh shapes/stars
-   ```
-
-   The subfolder is a place under the plugin folder, with `/` between the names.
-   The scripts refuse a name with `..`, `\` or `:`, and a name that starts with `/` or `-`.
-
-   If Windows does not let the script run, start it like this:
-
-   ```
-   powershell -ExecutionPolicy Bypass -File .\install.ps1 shapes/stars
-   ```
-
-   Start sss-zine again. Your drawing function is in the menu that adds a figure.
-
-## What you change, and what you do not
-
-| Place | You | What it is |
-| --- | --- | --- |
-| `src/` | change | Your drawing function. Write all your code here. |
-| `[package]` in `Cargo.toml` | change | The name, the version, the authors and the license of your plugin. |
-| `README.md`, `README.ja.md`, `LICENSE` | change | Write them again for your plugin. |
-| The rest of `Cargo.toml` | do not change | The SDK, the library and the two commands. There are two exceptions. You may add your own dependencies at the marked place. `rev` changes in the way that `docs/rules.md` tells. |
-| `Cargo.lock` | do not change by hand | cargo writes it. Keep it in Git. |
-| `tools/` | do not change | The small programs that `cargo preview` and `cargo wasm` run. |
-| `.cargo/config.toml`, `rust-toolchain.toml` | do not change | The two commands and the Rust version. |
-| `install.sh`, `install.ps1` | do not change | The scripts that copy the plugin file. |
-| `.github/workflows/ci.yml` | do not change | The checks that GitHub runs for your repository. |
-| `docs/rules.md`, `docs/rules.ja.md` | do not change | The rules. Read them. |
-| `AGENTS.md` | may add to | The instructions for a coding agent. You may add your own notes at the end. |
-
-A file that you do not change says so at its top.
-
-## Work with a coding agent
-
-`AGENTS.md` tells a coding agent how to work in this repository.
-The agent asks you what figure you want to draw and which values the user should change. Then it reads the rules and writes the code.
-You look at the result with `cargo preview`.
-
-## The rules
-
-Read [docs/rules.md](docs/rules.md) before you give your plugin to other people.
-It tells what a drawing function must do, what the app refuses, and what the two commands check.
+The rules of a drawing function are in [docs/rules.md](docs/rules.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Change it for your own plugin if you want another license.
+MIT. See [LICENSE](LICENSE).
