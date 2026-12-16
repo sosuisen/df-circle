@@ -1,0 +1,67 @@
+# Do not change the steps of this file. It checks your drawing function on a pull
+# request and on a push to `main`: the format, Clippy, the tests, the build of
+# the preview, and the build and the checks of the plugin file.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The preview draws with Skia, which needs these libraries on Linux.
+      - name: Install the libraries for the preview (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev libfreetype-dev libegl-dev libgl-dev libgles-dev libwayland-dev
+
+      # rust-toolchain.toml names the Rust version and the target of the plugin file.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      # Keeps the downloaded crates and the build results for the next run.
+      - name: Cache the crates and the build results
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check the format
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --features preview,wasm -- -D warnings
+
+      - name: Run the tests
+        run: cargo test
+
+      - name: Build the preview
+        run: cargo build --features preview --bin drawing-function-preview
+
+      - name: Build and check the plugin file
+        run: cargo wasm
+
+      - name: Copy the plugin file into the plugin folder (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: |
+          ./install.sh ci/check
+          ls "$HOME/.sss-zine/drawing-functions/ci/check"/*.wasm
+
+      - name: Copy the plugin file into the plugin folder (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install.ps1 ci/check
+          Get-Item "$env:USERPROFILE/.sss-zine/drawing-functions/ci/check/*.wasm"
