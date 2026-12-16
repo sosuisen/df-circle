@@ -11,6 +11,7 @@ const RANGE_SAMPLES: i32 = 360;
 const DASH_PERIOD: f64 = 5.;
 const DASH_PART: f64 = 0.6;
 const DOT_PERIOD: f64 = 2.;
+const MOST_MARKS: f64 = 4000.;
 
 /// A line along an outline. Its width can change on the way.
 pub struct Line<'a> {
@@ -53,7 +54,7 @@ impl Width {
 }
 
 impl<'a> Line<'a> {
-    /// Returns a line whose middle is the outline, moved toward the center by `inset`.
+    /// Returns a line whose middle is the outline, moved into it by `inset`.
     pub fn new(outline: &'a Outline, inset: f64, width: Width) -> Self {
         Self {
             outline,
@@ -66,10 +67,18 @@ impl<'a> Line<'a> {
     pub fn solid(&self) -> String {
         let mut path = String::new();
         step_to(&mut path, 'M', self.outer(0.));
-        trace(&mut path, |angle| self.outer(angle), 0., TAU);
+        trace(
+            &mut path,
+            |angle| self.outer(angle),
+            &self.outline.stops(0., TAU),
+        );
         path.push('Z');
         step_to(&mut path, 'M', self.inner(TAU));
-        trace(&mut path, |angle| self.inner(angle), TAU, 0.);
+        trace(
+            &mut path,
+            |angle| self.inner(angle),
+            &self.outline.stops(TAU, 0.),
+        );
         path.push('Z');
         path
     }
@@ -84,9 +93,17 @@ impl<'a> Line<'a> {
             let from = ruler.angle_at(start);
             let to = ruler.angle_at(start + period * DASH_PART);
             step_to(&mut path, 'M', self.outer(from));
-            trace(&mut path, |angle| self.outer(angle), from, to);
+            trace(
+                &mut path,
+                |angle| self.outer(angle),
+                &self.outline.stops(from, to),
+            );
             step_to(&mut path, 'L', self.inner(to));
-            trace(&mut path, |angle| self.inner(angle), to, from);
+            trace(
+                &mut path,
+                |angle| self.inner(angle),
+                &self.outline.stops(to, from),
+            );
             path.push('Z');
         }
         path
@@ -124,25 +141,22 @@ impl<'a> Line<'a> {
     }
 
     fn edge(&self, angle: f64, side: f64) -> Point {
-        let middle = self.outline.position(angle, self.inset);
-        let normal = self.outline.normal(angle);
-        let distance = self.width.at(angle) * side;
-        Point {
-            x: middle.x + normal.x * distance,
-            y: middle.y + normal.y * distance,
-        }
+        self.outline
+            .beside(angle, self.inset, self.width.at(angle) * side)
     }
 }
 
 /// Returns how many periods near `wanted` fit into `length`, and the exact period.
+/// There are never more than `MOST_MARKS` periods.
 fn fit(length: f64, wanted: f64) -> (i32, f64) {
-    let count = (length / wanted).round().max(1.);
+    let count = (length / wanted).round().clamp(1., MOST_MARKS);
     (count as i32, length / count)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outline::Size;
 
     const CENTER: f64 = 50.;
     const RADIUS: f64 = 40.;
@@ -155,8 +169,19 @@ mod tests {
     }
 
     fn with_line<T>(widest: f64, wobble: f64, look: impl Fn(&Line) -> T) -> T {
+        with_line_in(100., 100., widest, wobble, look)
+    }
+
+    fn with_line_in<T>(
+        width: f64,
+        height: f64,
+        widest: f64,
+        wobble: f64,
+        look: impl Fn(&Line) -> T,
+    ) -> T {
         let mut random = Random::new(42);
-        let outline = Outline::new(CENTER, RADIUS, wobble, &mut random);
+        let size = Size { width, height };
+        let outline = Outline::new(size, 10., wobble, &mut random);
         look(&Line::new(
             &outline,
             0.,
@@ -206,5 +231,28 @@ mod tests {
                 assert_eq!(line.dots().matches('M').count(), dots);
             });
         }
+    }
+
+    // 楕円でも、線の外側と内側の縁の間は、どこでも指定した太さである。
+    #[test]
+    fn line_around_an_ellipse_has_the_same_width_everywhere() {
+        for (width, height) in [(300., 100.), (100., 300.)] {
+            with_line_in(width, height, 10., 0., |line| {
+                for degree in 0..360 {
+                    let angle = f64::from(degree).to_radians();
+                    let (outer, inner) = (line.outer(angle), line.inner(angle));
+                    assert!(((outer.x - inner.x).hypot(outer.y - inner.y) - 10.).abs() < 1e-9);
+                }
+            });
+        }
+    }
+
+    // 大きな枠の細い線でも、破線と点線の数は4000までである。
+    #[test]
+    fn dashes_and_dots_stop_at_the_limit_in_a_large_frame() {
+        with_line_in(16384., 16384., 0.5, 0., |line| {
+            assert_eq!(line.dashes().matches('M').count(), 4000);
+            assert_eq!(line.dots().matches('M').count(), 4000);
+        });
     }
 }
