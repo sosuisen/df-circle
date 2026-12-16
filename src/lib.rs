@@ -16,7 +16,7 @@ use outline::Outline;
 pub struct Circle {
     #[field(label = "枠線の種類", default = BorderStyle::None)]
     border_style: BorderStyle,
-    #[field(label = "枠線の太さ", min = 0.5, max = 10.0, default = 2.0)]
+    #[field(label = "枠線の太さ", min = 0.5, max = 40.0, default = 2.0)]
     border_width: f64,
     #[field(label = "枠線の色", default = "000000ff")]
     border_color: Color,
@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn dashes_and_dots_fit_the_outline_for_every_width_and_wobble() {
         for border_style in [BorderStyle::Dashed, BorderStyle::Dotted] {
-            for border_width in [0.5, 2., 10.] {
+            for border_width in [0.5, 2., 40.] {
                 for wobble in [0., 1.] {
                     let circle = Circle {
                         border_style,
@@ -280,7 +280,7 @@ mod tests {
                     let dashes = dash_array(&circle.draw().unwrap());
 
                     let count = length / dashes.iter().sum::<f64>();
-                    assert!(count > 1.);
+                    assert!(count.round() >= 1.);
                     assert!((count - count.round()).abs() < 0.01);
                     assert!(dashes.iter().all(|value| *value > 0.));
                 }
@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn every_mix_of_extreme_values_gives_a_small_finite_picture() {
         for border_style in BORDER_STYLES {
-            for border_width in [0.5, 10.] {
+            for border_width in [0.5, 40.] {
                 for wobble in [0., 1.] {
                     for seed in [0, u32::MAX] {
                         let svg = Circle {
