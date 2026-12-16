@@ -1,11 +1,16 @@
 //! A drawing function that draws a circle with a border and a fill.
 
+mod curve;
+mod line;
+mod noise;
 mod outline;
 mod random;
 
 use drawing_function_sdk::{Arguments, Choice, Color, Draw, Invalid, Seed, export};
 
+use line::{Line, Width};
 use outline::Outline;
+use random::Random;
 
 #[derive(Arguments)]
 #[drawing_function(
@@ -18,13 +23,15 @@ pub struct Circle {
     border_style: BorderStyle,
     #[field(label = "枠線の太さ", min = 0.5, max = 40.0, default = 2.0)]
     border_width: f64,
+    #[field(label = "太さのゆらぎ", min = 0.0, max = 1.0, default = 0.0)]
+    width_wobble: f64,
     #[field(label = "枠線の色", default = "000000ff")]
     border_color: Color,
     #[field(label = "塗り", default = FillStyle::Solid)]
     fill_style: FillStyle,
     #[field(label = "塗りの色", default = "ffcc00ff")]
     fill_color: Color,
-    #[field(label = "ゆらぎ", min = 0.0, max = 1.0, default = 0.0)]
+    #[field(label = "輪郭のゆらぎ", min = 0.0, max = 1.0, default = 0.0)]
     wobble: f64,
     #[field(label = "シード")]
     seed: Seed,
@@ -55,7 +62,6 @@ enum FillStyle {
 const SIZE: f64 = 100.;
 const CENTER: f64 = SIZE / 2.;
 const OUTER_RADIUS: f64 = 48.;
-const DOT_LENGTH: f64 = 0.01;
 const NOTHING_TO_DRAW: &str =
     "枠線の種類と塗りの両方を「なし」にはできません。どちらかを選んでください。";
 
@@ -66,9 +72,10 @@ impl Draw for Circle {
                 .and(Invalid::field(Self::FIELD.fill_style, NOTHING_TO_DRAW)));
         }
 
-        let outline = Outline::new(CENTER, self.radius(), self.wobble, self.seed.0);
+        let mut random = Random::new(self.seed.0);
+        let outline = Outline::new(CENTER, self.radius(), self.wobble, &mut random);
         let fill = self.fill(&outline);
-        let border = self.border(&outline);
+        let border = self.border(&outline, &mut random);
         Ok(format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}">{fill}{border}</svg>"#
         ))
@@ -86,56 +93,32 @@ impl Circle {
     fn fill(&self, outline: &Outline) -> String {
         match self.fill_style {
             FillStyle::None => String::new(),
-            FillStyle::Solid => format!(
-                r#"<path d="{}" {}/>"#,
-                outline.path(0.),
-                paint("fill", self.fill_color)
-            ),
+            FillStyle::Solid => shape(&outline.path(), self.fill_color),
         }
     }
 
-    fn border(&self, outline: &Outline) -> String {
-        let width = self.border_width;
-        match self.border_style {
-            BorderStyle::None => String::new(),
-            BorderStyle::Solid => self.line(&outline.path(0.), ""),
-            BorderStyle::Dashed => {
-                let period = fitted_period(outline.length(), width * 5.);
-                let dash = period * 0.6;
-                let gap = period - dash;
-                self.line(
-                    &outline.path(0.),
-                    &format!(r#" stroke-dasharray="{dash:.5} {gap:.5}""#),
-                )
-            }
-            BorderStyle::Dotted => {
-                let gap = fitted_period(outline.length(), width * 2.) - DOT_LENGTH;
-                self.line(
-                    &outline.path(0.),
-                    &format!(r#" stroke-linecap="round" stroke-dasharray="{DOT_LENGTH} {gap:.5}""#),
-                )
-            }
+    fn border(&self, outline: &Outline, random: &mut Random) -> String {
+        let mut line = |inset| {
+            let width = Width::new(self.border_width, self.width_wobble, random);
+            Line::new(outline, inset, width)
+        };
+        let paths = match self.border_style {
+            BorderStyle::None => vec![],
+            BorderStyle::Solid => vec![line(0.).solid()],
+            BorderStyle::Dashed => vec![line(0.).dashes()],
+            BorderStyle::Dotted => vec![line(0.).dots()],
             BorderStyle::Double => {
-                self.line(&outline.path(0.), "") + &self.line(&outline.path(width * 2.), "")
+                vec![line(0.).solid(), line(self.border_width * 2.).solid()]
             }
-        }
-    }
-
-    fn line(&self, path: &str, attributes: &str) -> String {
-        format!(
-            r#"<path d="{path}" fill="none" {} stroke-width="{:.3}"{attributes}/>"#,
-            paint("stroke", self.border_color),
-            self.border_width
-        )
+        };
+        paths
+            .iter()
+            .map(|path| shape(path, self.border_color))
+            .collect()
     }
 }
 
-/// Returns the period nearest to `wanted` that fits a whole number of times into `length`.
-fn fitted_period(length: f64, wanted: f64) -> f64 {
-    length / (length / wanted).round().max(1.)
-}
-
-fn paint(attribute: &str, color: Color) -> String {
+fn shape(path: &str, color: Color) -> String {
     let Color {
         red,
         green,
@@ -143,7 +126,7 @@ fn paint(attribute: &str, color: Color) -> String {
         opacity,
     } = color;
     format!(
-        r##"{attribute}="#{red:02x}{green:02x}{blue:02x}" {attribute}-opacity="{:.3}""##,
+        r##"<path d="{path}" fill="#{red:02x}{green:02x}{blue:02x}" fill-opacity="{:.3}"/>"##,
         f64::from(opacity) / 255.
     )
 }
@@ -166,21 +149,13 @@ mod tests {
         Circle {
             border_style: BorderStyle::Solid,
             border_width: 2.,
+            width_wobble: 0.,
             border_color: Color::parse("000000ff").unwrap(),
             fill_style: FillStyle::Solid,
             fill_color: Color::parse("ffcc00ff").unwrap(),
             wobble: 0.,
             seed: Seed(1),
         }
-    }
-
-    fn dash_array(svg: &str) -> Vec<f64> {
-        let (_, rest) = svg.split_once(r#"stroke-dasharray=""#).unwrap();
-        let (values, _) = rest.split_once('"').unwrap();
-        values
-            .split(' ')
-            .map(|value| value.parse().unwrap())
-            .collect()
     }
 
     // 枠線の種類ごとに、決まった数の線が描かれる。
@@ -194,7 +169,7 @@ mod tests {
             .draw()
             .unwrap();
 
-            assert_eq!(svg.matches("stroke-width=").count(), lines);
+            assert_eq!(svg.matches(r##"fill="#000000""##).count(), lines);
             assert_eq!(svg.matches("<path").count(), lines + 1);
         }
     }
@@ -224,7 +199,7 @@ mod tests {
         .draw()
         .unwrap();
 
-        assert!(svg.contains(r##"stroke="#ff0000" stroke-opacity="0.502""##));
+        assert!(svg.contains(r##"fill="#ff0000" fill-opacity="0.502""##));
         assert!(svg.contains(r##"fill="#00ff00" fill-opacity="0.000""##));
     }
 
@@ -264,28 +239,32 @@ mod tests {
         assert_ne!(wobbly(42), wobbly(43));
     }
 
-    // 破線と点線の周期は、どの太さとゆらぎでも、輪郭の長さをちょうど割り切る。
+    // 太さのゆらぎは、枠線だけを変え、塗りは変えない。
     #[test]
-    fn dashes_and_dots_fit_the_outline_for_every_width_and_wobble() {
-        for border_style in [BorderStyle::Dashed, BorderStyle::Dotted] {
-            for border_width in [0.5, 2., 40.] {
-                for wobble in [0., 1.] {
-                    let circle = Circle {
-                        border_style,
-                        border_width,
-                        wobble,
-                        ..circle()
-                    };
-                    let length = Outline::new(CENTER, circle.radius(), wobble, 1).length();
-                    let dashes = dash_array(&circle.draw().unwrap());
-
-                    let count = length / dashes.iter().sum::<f64>();
-                    assert!(count.round() >= 1.);
-                    assert!((count - count.round()).abs() < 0.01);
-                    assert!(dashes.iter().all(|value| *value > 0.));
-                }
+    fn width_wobble_changes_the_border_and_not_the_fill() {
+        let shapes = |width_wobble| {
+            let svg = Circle {
+                width_wobble,
+                ..circle()
             }
-        }
+            .draw()
+            .unwrap();
+            svg.split("<path").map(str::to_owned).collect::<Vec<_>>()
+        };
+        let (plain, wobbly) = (shapes(0.), shapes(1.));
+
+        assert_eq!(plain[1], wobbly[1]);
+        assert_ne!(plain[2], wobbly[2]);
+    }
+
+    // 二重線の2本は、それぞれ別の形に太さがゆらぐ。
+    #[test]
+    fn the_two_lines_of_a_double_border_have_their_own_widths() {
+        let mut random = Random::new(1);
+        let outline = Outline::new(CENTER, OUTER_RADIUS, 0., &mut random);
+        let mut line = || Line::new(&outline, 0., Width::new(2., 1., &mut random)).solid();
+
+        assert_ne!(line(), line());
     }
 
     // 範囲の端の値をどう組み合わせても、無限大やNaNのない小さなSVGになる。
@@ -293,11 +272,12 @@ mod tests {
     fn every_mix_of_extreme_values_gives_a_small_finite_picture() {
         for border_style in BORDER_STYLES {
             for border_width in [0.5, 40.] {
-                for wobble in [0., 1.] {
+                for (wobble, width_wobble) in [(0., 0.), (0., 1.), (1., 0.), (1., 1.)] {
                     for seed in [0, u32::MAX] {
                         let svg = Circle {
                             border_style,
                             border_width,
+                            width_wobble,
                             wobble,
                             seed: Seed(seed),
                             ..circle()
@@ -306,7 +286,7 @@ mod tests {
                         .unwrap();
 
                         assert!(!svg.contains("inf") && !svg.contains("NaN"));
-                        assert!(svg.len() < 20_000);
+                        assert!(svg.len() < 100_000);
                     }
                 }
             }

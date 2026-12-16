@@ -1,10 +1,10 @@
 use std::f64::consts::TAU;
-use std::fmt::Write;
 
+use crate::curve::{Point, step_to, trace};
+use crate::noise::Noise;
 use crate::random::Random;
 
-const SEGMENTS: i32 = 48;
-const LENGTH_SAMPLES: i32 = 360;
+const LENGTH_SAMPLES: i32 = 720;
 const DEEPEST_DENT: f64 = 0.2;
 
 /// A closed curve around a center. It is a circle when the wobble is 0.
@@ -12,78 +12,34 @@ pub struct Outline {
     center: f64,
     radius: f64,
     wobble: f64,
-    waves: [Wave; 5],
+    noise: Noise,
 }
 
-struct Wave {
-    frequency: f64,
-    amplitude: f64,
-    phase: f64,
-}
-
-struct Point {
-    x: f64,
-    y: f64,
-}
+/// The distance along an outline for evenly spaced angles.
+pub struct Ruler(Vec<f64>);
 
 impl Outline {
     /// Returns an outline that stays inside `radius`. `wobble` is from 0 to 1.
-    pub fn new(center: f64, radius: f64, wobble: f64, seed: u32) -> Self {
-        let mut random = Random::new(seed);
-        let mut waves = [2., 3., 4., 5., 6.].map(|frequency| Wave {
-            frequency,
-            amplitude: (0.5 + 0.5 * random.next()) / frequency,
-            phase: TAU * random.next(),
-        });
-        let total: f64 = waves.iter().map(|wave| wave.amplitude).sum();
-        for wave in &mut waves {
-            wave.amplitude /= total;
-        }
+    pub fn new(center: f64, radius: f64, wobble: f64, random: &mut Random) -> Self {
         Self {
             center,
             radius,
             wobble,
-            waves,
+            noise: Noise::new([2., 3., 4., 5., 6.], random),
         }
     }
 
-    /// Returns the path data of the outline, moved toward the center by `inset`.
-    pub fn path(&self, inset: f64) -> String {
-        let step = TAU / f64::from(SEGMENTS);
-        let start = self.position(0., inset);
-        let mut path = format!("M{:.3} {:.3}", start.x, start.y);
-        for segment in 0..SEGMENTS {
-            let from = step * f64::from(segment);
-            let to = step * f64::from((segment + 1) % SEGMENTS);
-            let (p0, v0) = (self.position(from, inset), self.velocity(from, inset));
-            let (p3, v3) = (self.position(to, inset), self.velocity(to, inset));
-            let _ = write!(
-                path,
-                "C{:.3} {:.3} {:.3} {:.3} {:.3} {:.3}",
-                p0.x + v0.x * step / 3.,
-                p0.y + v0.y * step / 3.,
-                p3.x - v3.x * step / 3.,
-                p3.y - v3.y * step / 3.,
-                p3.x,
-                p3.y,
-            );
-        }
+    /// Returns the path data of the outline.
+    pub fn path(&self) -> String {
+        let mut path = String::new();
+        step_to(&mut path, 'M', self.position(0., 0.));
+        trace(&mut path, |angle| self.position(angle, 0.), 0., TAU);
         path.push('Z');
         path
     }
 
-    /// Returns the length of the outline.
-    pub fn length(&self) -> f64 {
-        let step = TAU / f64::from(LENGTH_SAMPLES);
-        (0..LENGTH_SAMPLES)
-            .map(|sample| {
-                let velocity = self.velocity(step * f64::from(sample), 0.);
-                velocity.x.hypot(velocity.y) * step
-            })
-            .sum()
-    }
-
-    fn position(&self, angle: f64, inset: f64) -> Point {
+    /// Returns the point at the angle, moved toward the center by `inset`.
+    pub fn position(&self, angle: f64, inset: f64) -> Point {
         let reach = self.reach(angle) - inset;
         Point {
             x: self.center + reach * angle.sin(),
@@ -91,9 +47,37 @@ impl Outline {
         }
     }
 
-    fn velocity(&self, angle: f64, inset: f64) -> Point {
-        let reach = self.reach(angle) - inset;
-        let slope = self.reach_slope(angle);
+    /// Returns the direction of length 1 that points out of the outline at the angle.
+    pub fn normal(&self, angle: f64) -> Point {
+        let velocity = self.velocity(angle);
+        let speed = velocity.x.hypot(velocity.y);
+        Point {
+            x: velocity.y / speed,
+            y: -velocity.x / speed,
+        }
+    }
+
+    pub fn ruler(&self) -> Ruler {
+        let step = TAU / f64::from(LENGTH_SAMPLES);
+        let speed = |sample: i32| {
+            let velocity = self.velocity(step * f64::from(sample));
+            velocity.x.hypot(velocity.y)
+        };
+        let mut distances = vec![0.];
+        let mut distance = 0.;
+        let mut before = speed(0);
+        for sample in 1..=LENGTH_SAMPLES {
+            let after = speed(sample);
+            distance += (before + after) / 2. * step;
+            distances.push(distance);
+            before = after;
+        }
+        Ruler(distances)
+    }
+
+    fn velocity(&self, angle: f64) -> Point {
+        let reach = self.reach(angle);
+        let slope = -self.radius * self.wobble * DEEPEST_DENT * self.noise.slope(angle) / 2.;
         Point {
             x: slope * angle.sin() + reach * angle.cos(),
             y: reach * angle.sin() - slope * angle.cos(),
@@ -101,23 +85,26 @@ impl Outline {
     }
 
     fn reach(&self, angle: f64) -> f64 {
-        let wave: f64 = self
-            .waves
-            .iter()
-            .map(|wave| wave.amplitude * (wave.frequency * angle + wave.phase).cos())
-            .sum();
-        self.radius * (1. - self.wobble * DEEPEST_DENT * (1. + wave) / 2.)
+        self.radius * (1. - self.wobble * DEEPEST_DENT * (1. + self.noise.value(angle)) / 2.)
+    }
+}
+
+impl Ruler {
+    /// Returns the length of the whole outline.
+    pub fn length(&self) -> f64 {
+        self.0.last().copied().unwrap_or(0.)
     }
 
-    fn reach_slope(&self, angle: f64) -> f64 {
-        let slope: f64 = self
-            .waves
-            .iter()
-            .map(|wave| {
-                -wave.amplitude * wave.frequency * (wave.frequency * angle + wave.phase).sin()
-            })
-            .sum();
-        -self.radius * self.wobble * DEEPEST_DENT * slope / 2.
+    /// Returns the angle at the distance from the start of the outline.
+    pub fn angle_at(&self, distance: f64) -> f64 {
+        let last = self.0.len() - 1;
+        let next = self
+            .0
+            .partition_point(|passed| *passed <= distance)
+            .clamp(1, last);
+        let (before, after) = (self.0[next - 1], self.0[next]);
+        let index = (next - 1) as f64 + (distance - before) / (after - before);
+        TAU * index / last as f64
     }
 }
 
@@ -127,6 +114,10 @@ mod tests {
 
     const CENTER: f64 = 50.;
     const RADIUS: f64 = 40.;
+
+    fn outline(wobble: f64, seed: u32) -> Outline {
+        Outline::new(CENTER, RADIUS, wobble, &mut Random::new(seed))
+    }
 
     fn distances(outline: &Outline) -> Vec<f64> {
         (0..360)
@@ -141,14 +132,14 @@ mod tests {
     #[test]
     fn outline_without_wobble_is_a_circle_for_any_seed() {
         for seed in [0, 1, u32::MAX] {
-            let outline = Outline::new(CENTER, RADIUS, 0., seed);
+            let outline = outline(0., seed);
 
             assert!(
                 distances(&outline)
                     .iter()
                     .all(|distance| (distance - RADIUS).abs() < 1e-9)
             );
-            assert!((outline.length() - TAU * RADIUS).abs() < 1e-9);
+            assert!((outline.ruler().length() - TAU * RADIUS).abs() < 1e-9);
         }
     }
 
@@ -156,7 +147,7 @@ mod tests {
     #[test]
     fn outline_with_full_wobble_stays_between_the_dent_limit_and_the_circle() {
         for seed in 0..200 {
-            let distances = distances(&Outline::new(CENTER, RADIUS, 1., seed));
+            let distances = distances(&outline(1., seed));
 
             assert!(
                 distances
@@ -167,18 +158,24 @@ mod tests {
         }
     }
 
-    // 輪郭の長さは、細かく分けた折れ線の長さと一致する。
+    // 輪郭に沿った距離は、細かく分けた折れ線の長さと一致する。
     #[test]
-    fn length_matches_a_fine_polyline() {
-        let outline = Outline::new(CENTER, RADIUS, 1., 42);
-        let points: Vec<Point> = (0..=10_000)
-            .map(|index| outline.position(TAU * f64::from(index) / 10_000., 0.))
-            .collect();
-        let polyline: f64 = points
-            .windows(2)
-            .map(|pair| (pair[1].x - pair[0].x).hypot(pair[1].y - pair[0].y))
-            .sum();
+    fn distance_along_the_outline_matches_a_fine_polyline() {
+        let outline = outline(1., 42);
+        let ruler = outline.ruler();
 
-        assert!((outline.length() - polyline).abs() < 0.001);
+        for part in [0.1, 0.5, 1.] {
+            let distance = ruler.length() * part;
+            let end = ruler.angle_at(distance);
+            let points: Vec<Point> = (0..=10_000)
+                .map(|index| outline.position(end * f64::from(index) / 10_000., 0.))
+                .collect();
+            let polyline: f64 = points
+                .windows(2)
+                .map(|pair| (pair[1].x - pair[0].x).hypot(pair[1].y - pair[0].y))
+                .sum();
+
+            assert!((distance - polyline).abs() < 0.001);
+        }
     }
 }
