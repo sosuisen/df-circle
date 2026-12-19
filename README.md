@@ -5,20 +5,20 @@
 A **drawing function** for [sss-zine](https://github.com/sosuisen/sss-zine).
 It draws one circle. In a wide or a tall frame, it is an ellipse. You choose the border and the fill. The shape and the border can wobble, like a drawing by hand.
 
-The name in the menu of the app is 「円」. The labels are in Japanese.
+The name in the menu of the app is 「円」.
 
 ## Fields
 
 | Label | Field | Range | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| 枠線の種類 | `border_style` | `None`, `Solid`, `Dashed`, `Dotted`, `Double` | `None` | The kind of the border. |
-| 枠線の太さ | `border_width` | 0.5 to 10000 | 2 | The largest width of the border, in pixels of the sheet. It is never more than 40% of the short side of the frame. |
-| 太さのゆらぎ | `width_wobble` | 0 to 1 | 0 | How much thinner the border can become. With 0, the width does not change. With 1, the thinnest part is 20% of the width. |
-| 枠線の色 | `border_color` | a color | `000000` | The color of the border. |
-| 塗り | `fill_style` | `None`, `Solid` | `Solid` | Whether the circle has a fill. |
-| 塗りの色 | `fill_color` | a color | `ffcc00` | The color of the fill. |
-| 輪郭のゆらぎ | `wobble` | 0 to 1 | 0 | How much the shape differs from a true circle or ellipse. With 0, there is no difference. |
-| シード | `seed` | a whole number | a random number | The same seed gives the same wobble. |
+| Border style | `border_style` | `None`, `Solid`, `Dashed`, `Dotted`, `Double` | `None` | The kind of the border. |
+| Border width | `border_width` | 0.5 to 10000 | 2 | The largest width of the border, in pixels of the sheet. It is never more than 40% of the short side of the frame. |
+| Width wobble | `width_wobble` | 0 to 1 | 0 | How much thinner the border can become. With 0, the width does not change. With 1, the thinnest part is 20% of the width. |
+| Border color | `border_color` | a color | `000000` | The color of the border. |
+| Fill | `fill_style` | `None`, `Solid` | `Solid` | Whether the circle has a fill. |
+| Fill color | `fill_color` | a color | `ffcc00` | The color of the fill. |
+| Outline wobble | `wobble` | 0 to 1 | 0 | How much the shape differs from a true circle or ellipse. With 0, there is no difference. |
+| Seed | `seed` | a whole number | a random number | The same seed gives the same wobble. |
 
 - The border and the fill cannot both be `None`. The app then shows an error.
 - A `Double` border has two lines. Each line has the width of the border, and the gap has the same width. When the width is more than about a sixth of the short side of the frame, the inner line loses its shape. A wobble makes this start earlier.
