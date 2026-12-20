@@ -5,8 +5,6 @@
 A **drawing function** for [sss-zine](https://github.com/sosuisen/sss-zine).
 It draws one circle. In a wide or a tall frame, it is an ellipse. You choose the border and the fill. The shape and the border can wobble, like a drawing by hand.
 
-The name in the menu of the app is 「円」.
-
 ## Fields
 
 | Label | Field | Range | Default | Meaning |

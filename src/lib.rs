@@ -14,8 +14,11 @@ use random::Random;
 
 #[derive(Arguments)]
 #[drawing_function(
-    name = "円",
-    description = "円を描きます。枠線と塗りを選べます。",
+    name(en = "Circle", ja = "円"),
+    description(
+        en = "Draws a circle. Choose the border and the fill.",
+        ja = "円を描きます。枠線と塗りを選べます。"
+    ),
     plugin_version = 1
 )]
 pub struct Circle {
