@@ -14,6 +14,7 @@ use random::Random;
 
 #[derive(Arguments)]
 #[drawing_function(
+    namespace = "sosuisen",
     name(en = "Circle", ja = "円"),
     description(
         en = "Draws a circle. Choose the border and the fill.",

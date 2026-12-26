@@ -40,7 +40,7 @@ rustupで入れた[Rust](https://rustup.rs/)が要ります。
 ```
 cargo preview           # 円を描く窓を開く
 cargo test              # テストを実行する
-cargo wasm              # dist/df-circle.wasmを作り、確かめる
+cargo wasm              # dist/sosuisen.df-circle.wasmを作り、確かめる
 ./install.sh            # macOSとLinux: プラグインのファイルをアプリへ写す
 .\install.ps1           # Windows: プラグインのファイルをアプリへ写す
 ```
